@@ -40,6 +40,7 @@ import {
     isScreensForSite,
     isSetIssueType,
     isUpdateAiSettings,
+    isUpdateCreateIssueFieldLayout,
 } from '../ipc/issueActions';
 import { CreateIssueData } from '../ipc/issueMessaging';
 import { Action } from '../ipc/messaging';
@@ -549,6 +550,8 @@ export class CreateIssueWebview
         };
         createData.type = 'update';
         createData.transformerProblems = Container.config.jira.showCreateIssueProblems ? this._screenData.problems : {};
+        createData.moveToAdvanced = Container.config.jira.createIssue?.moveToAdvanced ?? [];
+        createData.moveFromAdvanced = Container.config.jira.createIssue?.moveFromAdvanced ?? [];
 
         this.postMessage(createData);
     }
@@ -647,6 +650,8 @@ export class CreateIssueWebview
             createData.transformerProblems = Container.config.jira.showCreateIssueProblems
                 ? this._screenData.problems
                 : {};
+            createData.moveToAdvanced = Container.config.jira.createIssue?.moveToAdvanced ?? [];
+            createData.moveFromAdvanced = Container.config.jira.createIssue?.moveFromAdvanced ?? [];
 
             const paginatedResult = paginatedProjectsResult as { projects: Project[]; total: number; hasMore: boolean };
             createData.projectPagination = {
@@ -704,6 +709,8 @@ export class CreateIssueWebview
         const createData: CreateIssueData = this._screenData.issueTypeUIs[this._selectedIssueTypeId] as CreateIssueData;
         createData.type = 'update';
         createData.transformerProblems = Container.config.jira.showCreateIssueProblems ? this._screenData.problems : {};
+        createData.moveToAdvanced = Container.config.jira.createIssue?.moveToAdvanced ?? [];
+        createData.moveFromAdvanced = Container.config.jira.createIssue?.moveFromAdvanced ?? [];
         this.postMessage(createData);
     }
 
@@ -1082,6 +1089,22 @@ export class CreateIssueWebview
                             newState.level,
                             ConfigurationTarget.Global,
                         );
+                    }
+                    break;
+                }
+
+                case 'updateCreateIssueFieldLayout': {
+                    handled = true;
+                    if (isUpdateCreateIssueFieldLayout(msg)) {
+                        await Promise.all([
+                            configuration.updateEffective('jira.createIssue.moveToAdvanced', msg.moveToAdvanced),
+                            configuration.updateEffective('jira.createIssue.moveFromAdvanced', msg.moveFromAdvanced),
+                        ]);
+                        this.postMessage({
+                            type: 'createIssueFieldLayoutSaved',
+                            moveToAdvanced: msg.moveToAdvanced,
+                            moveFromAdvanced: msg.moveFromAdvanced,
+                        });
                     }
                     break;
                 }

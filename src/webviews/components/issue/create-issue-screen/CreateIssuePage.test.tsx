@@ -1,5 +1,5 @@
 import { UIType, ValueType } from '@atlassian-pi/jira-pi-meta-models';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import React from 'react';
 import { DetailedSiteInfo, Product } from 'src/atlclients/authInfo';
 import { disableConsole } from 'testsutil';
@@ -136,6 +136,172 @@ describe('CreateIssuePage', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+    });
+
+    describe('Advanced field overrides', () => {
+        it('moves fields into or out of Advanced Options by key or name', () => {
+            const component = new CreateIssuePage({});
+
+            component.updateInternals({
+                fields: {
+                    summary: {
+                        key: 'summary',
+                        name: 'Summary',
+                        required: true,
+                        uiType: UIType.Input,
+                        displayOrder: 1,
+                        valueType: ValueType.String,
+                        advanced: false,
+                        isArray: false,
+                        schema: 'summary',
+                    },
+                    environment: {
+                        key: 'environment',
+                        name: 'Environment',
+                        required: false,
+                        uiType: UIType.Input,
+                        displayOrder: 2,
+                        valueType: ValueType.String,
+                        advanced: true,
+                        isArray: false,
+                        schema: 'environment',
+                    },
+                    labels: {
+                        key: 'labels',
+                        name: 'Labels',
+                        required: false,
+                        uiType: UIType.Input,
+                        displayOrder: 3,
+                        valueType: ValueType.String,
+                        advanced: false,
+                        isArray: false,
+                        schema: 'labels',
+                    },
+                },
+                moveToAdvanced: ['summary'],
+                moveFromAdvanced: ['Environment'],
+            } as any);
+
+            expect(component['advancedFields'].map((field) => field.key)).toEqual(['summary']);
+            expect(component['commonFields'].map((field) => field.key)).toEqual(['environment', 'labels']);
+        });
+
+        const makeField = (key: string, name: string, displayOrder: number, advanced: boolean) => ({
+            key,
+            name,
+            required: false,
+            uiType: UIType.Input,
+            displayOrder,
+            valueType: ValueType.String,
+            advanced,
+            isArray: false,
+            schema: key,
+        });
+
+        it('keeps the default layout, with assignee visible, when nothing is configured', () => {
+            const component = new CreateIssuePage({});
+
+            component.updateInternals({
+                fields: {
+                    summary: makeField('summary', 'Summary', 1, false),
+                    assignee: makeField('assignee', 'Assignee', 2, true),
+                    environment: makeField('environment', 'Environment', 3, true),
+                },
+                moveToAdvanced: [],
+                moveFromAdvanced: [],
+            } as any);
+
+            expect(component['commonFields'].map((field) => field.key)).toEqual(['summary', 'assignee']);
+            expect(component['advancedFields'].map((field) => field.key)).toEqual(['environment']);
+        });
+
+        it('keeps the default layout when the settings are missing', () => {
+            const component = new CreateIssuePage({});
+
+            component.updateInternals({
+                fields: {
+                    assignee: makeField('assignee', 'Assignee', 1, true),
+                    environment: makeField('environment', 'Environment', 2, true),
+                },
+            } as any);
+
+            expect(component['commonFields'].map((field) => field.key)).toEqual(['assignee']);
+            expect(component['advancedFields'].map((field) => field.key)).toEqual(['environment']);
+        });
+
+        it('does not move parent out of Advanced Options on Data Center', () => {
+            const fields = { parent: makeField('parent', 'Parent', 1, true) };
+
+            const dc = new CreateIssuePage({});
+            dc.updateInternals({ fields, siteDetails: { isCloud: false }, moveFromAdvanced: ['parent'] } as any);
+            expect(dc['advancedFields'].map((field) => field.key)).toEqual(['parent']);
+
+            const cloud = new CreateIssuePage({});
+            cloud.updateInternals({ fields, siteDetails: { isCloud: true }, moveFromAdvanced: ['parent'] } as any);
+            expect(cloud['commonFields'].map((field) => field.key)).toEqual(['parent']);
+        });
+    });
+
+    describe('Configure fields', () => {
+        it('saves field placement overrides and preserves rules for fields not on the current screen', () => {
+            const component = new CreateIssuePage({});
+            const postMessageSpy = jest.spyOn(component, 'postMessage');
+            jest.spyOn(component, 'setState').mockImplementation((state: any, callback?: () => void) => {
+                component.state = { ...component.state, ...state };
+                callback?.();
+            });
+            component.state = {
+                ...component.state,
+                isErrorBannerOpen: true,
+                siteDetails: mockSiteDetails,
+                fieldValues: {
+                    issuetype: { id: '1', name: 'Task' },
+                    project: { key: 'TEST', name: 'Test Project' },
+                },
+                fields: {
+                    summary: {
+                        key: 'summary',
+                        name: 'Summary',
+                        required: true,
+                        uiType: UIType.Input,
+                        displayOrder: 1,
+                        valueType: ValueType.String,
+                        advanced: false,
+                        isArray: false,
+                        schema: 'summary',
+                    },
+                    environment: {
+                        key: 'environment',
+                        name: 'Environment',
+                        required: false,
+                        uiType: UIType.Input,
+                        displayOrder: 2,
+                        valueType: ValueType.String,
+                        advanced: true,
+                        isArray: false,
+                        schema: 'environment',
+                    },
+                },
+                moveToAdvanced: ['customfield_not_on_screen'],
+                moveFromAdvanced: [],
+                selectFieldOptions: { site: [mockSiteDetails] },
+            };
+            component.updateInternals(component.state as any);
+            component['openFieldConfig']();
+
+            const { getByRole } = render(component.render());
+            expect(getByRole('button', { name: 'Configure fields' }).getAttribute('spacing')).toBe('compact');
+            expect(getByRole('button', { name: 'Save' }).textContent).toBe('Save');
+            fireEvent.click(getByRole('group', { name: 'Summary location' }).querySelector('input[value="advanced"]')!);
+            fireEvent.click(getByRole('group', { name: 'Environment location' }).querySelector('input[value="main"]')!);
+            fireEvent.click(getByRole('button', { name: 'Save' }));
+
+            expect(postMessageSpy).toHaveBeenCalledWith({
+                action: 'updateCreateIssueFieldLayout',
+                moveToAdvanced: ['customfield_not_on_screen', 'summary'],
+                moveFromAdvanced: ['environment'],
+            });
+        });
     });
 
     describe('Error state rendering', () => {
